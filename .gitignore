@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*.elf
+*.o
+*.so
+build/
+results/
+m5out/
+core
+core.*
