@@ -30,6 +30,8 @@ python3 benchmarks/bench.py --backend gem5 --repeat 3 decoder50
 
 结果默认保存在 `~/.cache/aerial-xsai/aligned-<backend>-<时间>/`，也可使用 `--output` 自定义目录。每次 gem5 仿真为单核 SE 用户态，512 MB SimpleMemory。并行运行多个独立用例时，各用例仍各用一个模拟核心。
 
+`--timeout` 按宿主机秒数设置单次仿真的等待上限，默认 1,800 秒。50 RB 两码块的 LDPC 译码在详细 CPU 模型上通常是用时最长的用例。
+
 ## 周期和正确性
 
 每个计算阶段用 `rdcycle` 和 `rdinstret` 包围，输入读取、参考比对和日志输出位于计数区间以外。结果取实测计算阶段之和，`--repeat` 多次运行时取中位数。gem5 输出周期、退休指令和 IPC。x86 和 QEMU 结果用于正确性检查。

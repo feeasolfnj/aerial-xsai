@@ -119,7 +119,8 @@ def main():
     parser.add_argument("--backend", choices=("gem5", "qemu", "native"), default="gem5")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
-    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--timeout", type=int, default=1800,
+                        help="host timeout per simulation in seconds (default: 1800)")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     if min(args.jobs, args.repeat, args.timeout) < 1:
