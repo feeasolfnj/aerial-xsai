@@ -8,6 +8,8 @@
 
 ## 测试模块
 
+与 Aerial‑Vortex 2026‑12‑07 负载对齐的八项独立 Benchmark 使用 `python3 benchmarks/bench.py --backend gem5 all`。详见[对齐运行手册](../benchmarks/README_CN.md)。
+
 | 命令 | 测试内容 |
 | --- | --- |
 | `bash run_encoder.sh all` | 17 个 LDPC 码块、3 组完整 DLSCH 编码和一位错误的负例 |

@@ -12,6 +12,8 @@ NVIDIA Aerial 5G PHY 的 RISC-V CPU 移植实验。下行编码实现在 `encode
 | MIMO | 2 层、4 层和双用户的估计、均衡、LLR 与分流 |
 | CSI-RS、SRS | CSI-RS 映射与解扩，272 RB 单端口 SRS 的序列、滤波与信道估计 |
 
+八项与 Aerial-Vortex 对齐的独立 Benchmark 见[运行手册](benchmarks/README_CN.md)，覆盖 DLSCH 编码、50 RB ULSCH 译码、PUSCH 信道估计、符号处理、定点测量、INT16 LLR、2048 点 Q15 DFT 和 IDFT。
+
 完整 cuPHY API、官方 notebook 外层循环、多层 TB 译码及控制信道仍在移植范围之外。详见[验证记录](docs/VALIDATION.md)。
 
 ## 本地复现
@@ -44,4 +46,4 @@ AERIAL_PUSCH_TIME_DOMAIN=1 bash notebook/run_pusch.sh all rb4-mcs2 --rv0-only
 - 部分内置内核与参考实现源自 Aerial‑Vortex `c9b4dad05cf4a3874dd9533807f3ad390caa4661`
 - gem5‑xsai，`64fcdc7b73131d04b6b2abee5e397bd7c57633dc`
 
-项目使用 [Apache‑2.0](LICENSE)。内置源码和系数的来源、许可与模拟器版本见 [NOTICE](NOTICE.md)。
+项目主体使用 [Apache‑2.0](LICENSE)。标注 OAI Public License 1.1 的定点兼容代码遵循其原许可。内置源码和系数的来源、许可与模拟器版本见 [NOTICE](NOTICE.md)。

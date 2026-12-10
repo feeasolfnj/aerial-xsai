@@ -11,3 +11,7 @@
 | `rs` | Synthetic CSI-RS and SRS reference signals, plus the Gold and 24×24 SRS coefficient tables derived from the upstream Aerial assets. |
 
 The archive contains data files and generated profile headers. The official CUDA channel capture corpus is a separate input for optional paired replay. No ELF files, device binaries or CUDA runtime files are in this archive.
+
+## Aligned benchmark fixtures
+
+`aligned-fixtures.tar.gz` contains the 2026-12-07 Aerial-Vortex-aligned inputs and independent expected outputs. `ALIGNED_SHA256SUMS` verifies the archive and `aligned-fixture-manifest.json` records each individual file digest. The encoding case uses the existing `encoder/dlsch/seed20261022` fixture from the primary archive. The 50-RB decoder, single-Rx estimation and symbol inputs, and 600-RE INT16 LLR use the original recorded numeric fixtures. The OAI measurement fixture uses the original xorshift32 input and the independent OAI x86 oracle; the Q15 expected outputs come from the original XSAI RVV reference. The [aligned benchmark documentation](../benchmarks/README_CN.md) lists the test conditions.
