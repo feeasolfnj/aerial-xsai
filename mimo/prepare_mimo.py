@@ -3,20 +3,17 @@
 
 import argparse
 import struct
-import sys
 from pathlib import Path
 
 import numpy as np
 
+from reference import fixture, pack, qam, reference, wfreq_tables
+
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("vortex_mimo", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
-    sys.path.insert(0, str(args.vortex_mimo))
-    from backend import pack, qam, wfreq_tables
-    from test_mimo import fixture, reference
 
     def save(file, values, dtype):
         file.write(np.ascontiguousarray(values, dtype=dtype).tobytes())

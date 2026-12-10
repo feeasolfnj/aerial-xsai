@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0
  * CPU dispatch for the Aerial-derived FP32 radix-2/Bluestein and OFDM stages
- * in the existing aerial-vortex-fft/kernel.cpp implementation.
+ * in the local kernels/fft/kernel.cpp implementation.
  */
 #include "fft.h"
 #include "args.h"

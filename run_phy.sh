@@ -12,38 +12,37 @@ mkdir -p "$build_dir" "$fixture_dir" "$results_dir"
 
 case "$module" in
     fft)
-        kernels="$vortex_root/aerial-vortex-fft"
+        kernels="$source_dir/kernels/fft"
         arg=FftArg
         stages=(3 4 5 6 7 8 9 10 11 12)
         files=("$source_dir/transforms/fft.cpp" "$source_dir/transforms/check_fft.cpp")
         fixtures=(fft-dft ofdm)
-        prepare=("$source_dir/transforms/prepare_fft.py" "$AERIAL_SDK" "$fixture_dir")
+        prepare=("$source_dir/transforms/prepare_fft.py" "$fixture_dir")
         summary=FFT_SUMMARY
         ;;
     mimo)
-        kernels="$vortex_root/aerial-vortex-mimo"
+        kernels="$source_dir/kernels/mimo"
         arg=MimoArg
         stages=(0 1 2 3 4 5 6 7)
         files=("$source_dir/mimo/check_mimo.cpp")
         fixtures=(two-layer four-layer multiuser)
-        prepare=("$source_dir/mimo/prepare_mimo.py" "$kernels" "$fixture_dir")
+        prepare=("$source_dir/mimo/prepare_mimo.py" "$fixture_dir")
         summary=MIMO_SUMMARY
         ;;
     rs)
-        kernels="$vortex_root/aerial-vortex-reference-signals"
+        kernels="$source_dir/kernels/reference-signals"
         arg=arg_t
         stages=(0 1 2 3 4 5 6 7 8 9)
         files=("$source_dir/reference-signals/check_rs.cpp")
         fixtures=(csi-rs srs)
         rs_assets=${AERIAL_RS_ASSETS:-"$root/fixtures/rs/constants"}
-        prepare=("$source_dir/reference-signals/prepare_rs.py" "$kernels" "$rs_assets" "$fixture_dir")
+        prepare=("$source_dir/reference-signals/prepare_rs.py" "$rs_assets" "$fixture_dir")
         summary=RS_SUMMARY
         ;;
     *) printf 'Usage: %s {fft|mimo|rs} [all|preflight|gem5]\n' "$0"; exit 2 ;;
 esac
 
 build() {
-    require_vortex_source "$kernels"
     local target=$1 compiler=$2
     shift 2
     local -a flags=(-std=c++20 -O3 -fno-strict-aliasing -ffp-contract=off

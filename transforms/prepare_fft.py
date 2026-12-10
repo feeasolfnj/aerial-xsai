@@ -2,21 +2,25 @@
 """Build deterministic inputs and independent NumPy FP64 references."""
 
 import argparse
-import re
 import struct
 from pathlib import Path
 
 import numpy as np
 
+# Supported DFT-s-OFDM lengths from NVIDIA Aerial 26-2 (see NOTICE.md).
+DFT_SIZES = (
+    12, 24, 36, 48, 60,
+    72, 96, 108, 120,
+    144, 180, 192, 216, 240,
+    288, 300, 324, 360, 384, 432, 480,
+    540, 576, 600, 648, 720, 768, 864, 900, 960, 972,
+    1080, 1152, 1200, 1296, 1440, 1500, 1536, 1620, 1728, 1800, 1920, 1944,
+    2160, 2304, 2400, 2592, 2700, 2880, 2916, 3000, 3072, 3240,
+)
+
 
 def write_iq(file, values):
     file.write(np.ascontiguousarray(values, dtype="<c8").tobytes())
-
-
-def official_sizes(sdk):
-    path = sdk / "cuPHY/src/cuphy/channel_eq/dft_s_ofdm_bluestein_workspace.hpp"
-    text = re.search(r"CUPHY_PUSCH_DFT_S_OFDM_DFT_SIZES\s*=\s*\{(.*?)\};", path.read_text(), re.S)[1]
-    return [int(i) for i in re.findall(r"\b\d+\b", re.sub(r"//[^\n]*", "", text))]
 
 
 def vector(rng, shape):
@@ -52,21 +56,17 @@ def ofdm(file, rng, n, active, prefix):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("sdk", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
     args.destination.mkdir(parents=True, exist_ok=True)
-    sizes = official_sizes(args.sdk)
-    if len(sizes) != 53 or 600 not in sizes:
-        raise ValueError("Unexpected Aerial DFT-s-OFDM table")
     rng = np.random.default_rng(20261209)
     with (args.destination / "full.bin").open("wb") as file:
-        file.write(struct.pack("<I", 7 * 6 + len(sizes) * 2 + 2))
+        file.write(struct.pack("<I", 7 * 6 + len(DFT_SIZES) * 2 + 2))
         for n in (128, 256, 512, 1024, 2048, 4096, 8192):
             for mode in (0, 1, 2):
                 for inverse in (False, True):
                     transform(file, rng, n, inverse, mode)
-        for n in sizes:
+        for n in DFT_SIZES:
             for inverse in (False, True):
                 transform(file, rng, n, inverse, 2, dft=True)
         ofdm(file, rng, 2048, 106 * 12, [176] + [144] * 13)

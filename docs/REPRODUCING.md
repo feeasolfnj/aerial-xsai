@@ -2,9 +2,9 @@
 
 ## 准备
 
-从仓库根目录执行 `bash scripts/setup.sh`。如果本机已经有指定提交的 Aerial‑Vortex，可设置 `AERIAL_VORTEX_ROOT` 使用现有检出。`bash scripts/setup.sh --fixtures-only` 只准备合成数据，适合先测 DLSCH。
+从仓库根目录执行 `bash scripts/setup.sh`，校验并展开随仓库提供的合成数据。构建使用 `kernels/` 中的计算源码，准备与普通测试可以离线完成。
 
-`AERIAL_XSAI_WORK` 指向用来保存依赖和结果的 Linux 目录。供 gem5 SE 传入测试程序的路径需要避免空格。源码目录可以位于 WSL 的 Windows 挂载盘。`AERIAL_GEM5_REPO` 和 `AERIAL_GEM5_BINARY` 指定已构建的模拟器。`AERIAL_GEM5_TIMEOUT` 表示单次 PUSCH、变换、MIMO 或参考信号仿真允许等待的宿主机秒数。
+`AERIAL_XSAI_WORK` 指向用来保存测试数据、构建产物和结果的 Linux 目录。供 gem5 SE 传入测试程序的路径需要避免空格。源码目录可以位于 WSL 的 Windows 挂载盘。`AERIAL_GEM5_REPO` 和 `AERIAL_GEM5_BINARY` 指定已构建的模拟器。`AERIAL_GEM5_TIMEOUT` 表示单次 PUSCH、变换、MIMO 或参考信号仿真允许等待的宿主机秒数。
 
 ## 测试模块
 
@@ -43,7 +43,7 @@ done
 bash notebook/run_paired_iq.sh
 ```
 
-启用 `AERIAL_REGENERATE_FIXTURES=1` 会用独立参考程序重新生成变换、MIMO 或参考信号的测试数据。变换长度表和 MIMO WFreq 来自 `AERIAL_SDK` 下的 Aerial 26‑2 源码和 HDF5 系数。重新生成需要 NumPy，MIMO 还需要 h5py。SRS 与 CSI‑RS 的常量默认使用包内资产，可用 `AERIAL_RS_ASSETS` 指定其他来源。
+启用 `AERIAL_REGENERATE_FIXTURES=1` 会用本仓库内的独立参考程序和系数重新生成变换、MIMO 或参考信号的测试数据。重新生成需要 Python 和 NumPy。SRS 与 CSI‑RS 的常量默认使用包内资产，可用 `AERIAL_RS_ASSETS` 指定其他来源。
 
 ## 结果位置
 

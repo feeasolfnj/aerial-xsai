@@ -3,7 +3,7 @@ set -euo pipefail
 
 source_dir=$(cd -- "$(dirname -- "$0")" && pwd)
 source "$source_dir/../scripts/env.sh"
-kernels="$vortex_root/aerial-vortex-official-notebook"
+kernels="$project_dir/kernels/pusch"
 profile=${2:-rb4-mcs2}
 captures=("${@:3}")
 assets=${AERIAL_PUSCH_ASSETS:-"$root/fixtures/pusch/$profile"}
@@ -17,7 +17,6 @@ fi
 mkdir -p "$build_dir" "$root/results"
 
 build() {
-    require_vortex_source "$kernels"
     local target=$1 compiler=$2
     shift 2
     local -a flags=(-std=c++20 -O3 -fno-strict-aliasing -ffp-contract=off
@@ -29,7 +28,7 @@ build() {
         objects+=("$object")
     done
     if [[ "${AERIAL_PUSCH_TIME_DOMAIN:-0}" == 1 ]]; then
-        local fft_sources="$vortex_root/aerial-vortex-fft"
+        local fft_sources="$project_dir/kernels/fft"
         local fft_port="$source_dir/../transforms"
         local fft_driver="$build_dir/$target-fft-dispatch.o"
         local -a fft_objects=()

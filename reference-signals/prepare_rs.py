@@ -3,27 +3,46 @@
 
 import argparse
 import struct
-import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
+
+from geometry import ROWS, csi_plan, scalar_csi_grid, scalar_srs, srs_sequence_cfg
+
+
+def csi_config(row):
+    _, frequency_len, time_len, locations = ROWS[row - 1]
+    occupied = max(location[0] for location in locations) + 1
+    return SimpleNamespace(
+        row=row, start_prb=2, num_prb=4, symb_L0=2, symb_L1=8,
+        freq_density=3 if row == 1 else 2, scramb_id=41, idx_slot_in_frame=7,
+        cdm_type={1: 0, 2: 1, 4: 2, 8: 3}[frequency_len * time_len], beta=.75,
+        enable_precoding=False, freq_alloc=[0] * (16 - occupied) + [1] * occupied,
+    )
+
+
+def srs_config():
+    return SimpleNamespace(
+        num_ant_ports=1, num_syms=1, num_repetitions=1, comb_size=2,
+        config_idx=63, bandwidth_idx=0, frequency_position=0, frequency_shift=0,
+        frequency_hopping=0, group_or_sequence_hopping=0, resource_type=0,
+        cyclic_shift=0, sequence_id=0, start_sym=13, comb_offset=0, periodicity=1,
+        offset=0,
+    )
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("vortex_source", type=Path)
     parser.add_argument("assets", type=Path)
     parser.add_argument("destination", type=Path)
     args = parser.parse_args()
-    sys.path.insert(0, str(args.vortex_source))
-    from geometry import csi_plan, scalar_csi_grid, scalar_srs, srs_sequence_cfg
-    from test_geometry import csi_config, srs_config
 
     def save(file, value, dtype="<c8"):
         file.write(np.ascontiguousarray(value, dtype=dtype).tobytes())
 
     def csi(file, row):
-        config = csi_config(row, start_prb=2, num_prb=4)
+        config = csi_config(row)
         plan = csi_plan(config, 12)
         nsc, nr = 144, 2
         file.write(struct.pack("<9If", 0, row, nsc, nr, plan.rows_out, plan.ports, len(plan.entries),
