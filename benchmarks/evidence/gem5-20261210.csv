@@ -1,0 +1,9 @@
+module,test_conditions,backend,trials,cycles,retired_instructions,ipc,status
+encoding,50 RB / MCS9 / BG1 Z224 / 2 CB / 9480 payload bits / 14400 output bits,gem5,1,345381,349053,1.010632,PASS
+decoder50,50 RB / MCS14 / BG1 Z384 / 2 CB / 30000 LLR / BPSK AWGN 20 dB / RV0 / max 5 iterations,gem5,1,15281543,24694143,1.615946,PASS
+estimation,50 RB / 13 symbols / 3 DMRS / 1Rx 1L / LS and WFreq4,gem5,1,129462,524164,4.048787,PASS
+symbol,50 RB of 106 / 13 symbols / 3 DMRS / 1Rx 1L / 16-QAM / 6900 RE / 27600 LLR,gem5,1,2775749,6374138,2.296367,PASS
+measurement,OAI-compatible / 50 RB of 106 / FFT2048 / 13 symbols / 1Rx 1L / first DMRS,gem5,1,30576,145750,4.766811,PASS
+llr,OAI-compatible / 600 RE / 16-QAM / INT16 / 608 padded input / 2400 LLR,gem5,1,4238,26416,6.233129,PASS
+dft,OAI-compatible / 2048 point / Q15 / scale=1,gem5,1,169523,812400,4.792270,PASS
+idft,OAI-compatible / 2048 point / Q15 / scale=1,gem5,1,170137,823160,4.838219,PASS

@@ -39,3 +39,5 @@ python3 benchmarks/bench.py --backend gem5 --repeat 3 decoder50
 每个用例保存 `command.txt`、`program.out`，gem5 还生成 `sim.log`、`config.ini` 和 `stats.txt`。全部所选用例通过后生成 `results.csv`。借助 `program.out` 可追到单阶段周期，`stats.txt` 提供整个客体进程统计。
 
 定点测量、INT16 LLR 和 Q15 正反变换的计时采用 OAI/XSAI 兼容路径。Vortex 报告使用 2 核、每核 4 Warp 和每 Warp 32 线程。本目录的 XSAI 结果使用单模拟 CPU 核心，固定输入用于对齐功能和测量范围。
+
+[2026-12-10 首轮单核 gem5 数据](evidence/gem5-20261210.csv)记录固定提交 `64fcdc7` 的模拟器上每项一次测量。八项均通过正确性验证，50 RB 译码的两个码块均在第 1 轮停止，TB 和 CB CRC 全部通过。
