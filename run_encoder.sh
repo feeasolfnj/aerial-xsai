@@ -17,14 +17,11 @@ build() {
 }
 
 validate() {
-    local mode=$1 name=$2 expected=$3
-    shift 3
-    local dir="$root/results/$mode-$name" data="$dlsch_data/$name"
+    local mode=$1 module=$2 name=$3 expected=$4 data=$5
+    shift 5
+    local dir="$root/results/$mode-$name"
     local rc=0
     mkdir -p "$dir"
-    if [[ "$name" == ldpc ]]; then data="$matrix_data"; fi
-    local module=dlsch
-    if [[ "$name" == ldpc ]]; then module=ldpc; fi
     if [[ "$mode" == gem5 ]]; then
         require_gem5 || return
         (cd "$gem5_repo" && ulimit -c 0 && timeout 300 "$gem5" --listener-mode=off --outdir="$dir" \
@@ -54,9 +51,9 @@ validate() {
 run_suite() {
     local mode=$1
     shift
-    validate "$mode" ldpc PASSED "$@"
-    for seed in 20261022 42 0; do validate "$mode" "seed$seed" PASSED "$@"; done
-    validate "$mode" negative FAILED "$@"
+    validate "$mode" ldpc ldpc PASSED "$matrix_data" "$@"
+    for seed in 20261022 42 0; do validate "$mode" dlsch "seed$seed" PASSED "$dlsch_data/seed$seed" "$@"; done
+    validate "$mode" dlsch negative FAILED "$dlsch_data/negative" "$@"
 }
 
 case "${1:-all}" in
@@ -69,8 +66,20 @@ case "${1:-all}" in
         run_suite gem5
         ;;
     gem5-remaining)
-        validate gem5 seed0 PASSED
-        validate gem5 negative FAILED
+        validate gem5 dlsch seed0 PASSED "$dlsch_data/seed0"
+        validate gem5 dlsch negative FAILED "$dlsch_data/negative"
+        ;;
+    5gmodel)
+        if [[ $# -ne 2 ]]; then printf 'Usage: %s 5gmodel FIXTURE_DIR\n' "$0" >&2; exit 2; fi
+        reference=$(realpath -- "$2")
+        if [[ "$reference" =~ [[:space:]] ]]; then
+            printf 'Use a reference directory without spaces for gem5 SE arguments.\n' >&2
+            exit 2
+        fi
+        require_fixture "$reference/code.bin"
+        build
+        validate qemu dlsch-full 5gmodel-bg1-z224 PASSED "$reference" qemu-riscv64 "$root/build/encoder-rv64"
+        validate gem5 dlsch-full 5gmodel-bg1-z224 PASSED "$reference"
         ;;
     all)
         build
@@ -78,5 +87,5 @@ case "${1:-all}" in
         run_suite qemu qemu-riscv64 "$root/build/encoder-rv64"
         run_suite gem5
         ;;
-    *) printf 'Usage: %s [all|preflight|gem5|gem5-remaining]\n' "$0"; exit 2 ;;
+    *) printf 'Usage: %s [all|preflight|gem5|gem5-remaining|5gmodel FIXTURE_DIR]\n' "$0"; exit 2 ;;
 esac

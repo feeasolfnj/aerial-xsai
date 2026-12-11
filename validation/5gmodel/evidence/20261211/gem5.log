@@ -1,0 +1,4 @@
+DLSCH_FULL_CODEWORD compared_bits=30464 bit_errors=0
+DLSCH prepared_errors=0 tb_errors=0 cb_errors=0 ldpc_errors=0 rate_errors=0 final_errors=0 syndrome_violations=0
+DLSCH_CYCLES prepare=3975 tb_crc=133991 segmentation=137270 ldpc=68336 rate_match=6288
+PASSED

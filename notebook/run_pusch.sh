@@ -68,7 +68,11 @@ simulate() {
         return 1
     }
     cat "$dir/program.out"
-    grep -Fxq PASSED "$dir/program.out"
+    if [[ "${captures[0]:-}" == --decode-iq ]]; then
+        grep -q '^XSAI_PUSCH ' "$dir/program.out"
+    else
+        grep -Fxq PASSED "$dir/program.out"
+    fi
     grep -Fq 'exiting with last active thread context' "$dir/sim.log"
 }
 

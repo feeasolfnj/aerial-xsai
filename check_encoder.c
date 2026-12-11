@@ -96,7 +96,7 @@ static unsigned ldpc_check(const char *dir, const struct ldpc_table *table)
     return errors + syndrome;
 }
 
-static unsigned dlsch_check(const char *dir, const struct ldpc_table *table)
+static unsigned dlsch_check(const char *dir, const struct ldpc_table *table, int full_codeword)
 {
     unsigned errors[6];
     uint64_t elapsed[6];
@@ -105,7 +105,7 @@ static unsigned dlsch_check(const char *dir, const struct ldpc_table *table)
     uint32_t code[2][LDPC_N * LDPC_WORDS], final[DLSCH_OUT_WORDS];
     uint32_t punctured[2][LDPC_PUNCTURED_WORDS];
     uint8_t rate[2 * DLSCH_E / 8];
-    uint8_t reference[sizeof(punctured)];
+    uint8_t reference[sizeof(code)];
     read_exact(dir, "raw", raw, sizeof(raw));
 
     elapsed[0] = cycles();
@@ -134,6 +134,12 @@ static unsigned dlsch_check(const char *dir, const struct ldpc_table *table)
     elapsed[4] = cycles() - ldpc_start;
     read_exact(dir, "ldpc", reference, sizeof(punctured));
     errors[3] = mismatches(punctured, reference, sizeof(punctured));
+    unsigned full_codeword_errors = 0;
+    if (full_codeword) {
+        read_exact(dir, "code", reference, sizeof(code));
+        full_codeword_errors = mismatches(code, reference, sizeof(code));
+        printf("DLSCH_FULL_CODEWORD compared_bits=%zu bit_errors=%u\n", sizeof(code) * 8, full_codeword_errors);
+    }
 
     const uint64_t rm_start = cycles();
     for (unsigned i = 0; i < 2; ++i)
@@ -157,13 +163,13 @@ static unsigned dlsch_check(const char *dir, const struct ldpc_table *table)
     printf("DLSCH_CYCLES prepare=%" PRIu64 " tb_crc=%" PRIu64 " segmentation=%" PRIu64
            " ldpc=%" PRIu64 " rate_match=%" PRIu64 "\n",
            elapsed[1] - elapsed[0], elapsed[2], elapsed[3], elapsed[4], elapsed[5]);
-    return errors[0] + errors[1] + errors[2] + errors[3] + errors[4] + errors[5] + syndrome;
+    return errors[0] + errors[1] + errors[2] + errors[3] + errors[4] + errors[5] + syndrome + full_codeword_errors;
 }
 
 int main(int argc, char **argv)
 {
-    if (argc != 4 || (strcmp(argv[1], "ldpc") && strcmp(argv[1], "dlsch"))) {
-        fprintf(stderr, "Usage: %s ldpc|dlsch TABLE_DIR INPUT_DIR\n", argv[0]);
+    if (argc != 4 || (strcmp(argv[1], "ldpc") && strcmp(argv[1], "dlsch") && strcmp(argv[1], "dlsch-full"))) {
+        fprintf(stderr, "Usage: %s ldpc|dlsch|dlsch-full TABLE_DIR INPUT_DIR\n", argv[0]);
         return 2;
     }
     struct ldpc_table table;
@@ -172,7 +178,8 @@ int main(int argc, char **argv)
         fputs("Invalid LDPC sparse graph\n", stderr);
         return 2;
     }
-    const unsigned errors = strcmp(argv[1], "ldpc") ? dlsch_check(argv[3], &table) : ldpc_check(argv[3], &table);
+    const unsigned errors = strcmp(argv[1], "ldpc") ? dlsch_check(argv[3], &table, !strcmp(argv[1], "dlsch-full"))
+                                                   : ldpc_check(argv[3], &table);
     puts(errors ? "FAILED" : "PASSED");
     return errors != 0;
 }

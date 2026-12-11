@@ -13,6 +13,7 @@
 | 命令 | 测试内容 |
 | --- | --- |
 | `bash run_encoder.sh all` | 17 个 LDPC 码块、3 组完整 DLSCH 编码和一位错误的负例 |
+| `bash run_encoder.sh 5gmodel FIXTURE_DIR` | BG1/Zc224 DLSCH 与 [NVIDIA 5GModel 参考](../validation/5gmodel/README_CN.md)逐比特比较 |
 | `bash run_phy.sh fft all` | 浮点 FFT／IFFT、DFT／IDFT、OFDM；全量向量先在 x86/QEMU 检查，再在 gem5 选测 |
 | `bash run_phy.sh mimo all` | 两层、四层和双用户，检查到均衡后的 LLR 与分流 |
 | `bash run_phy.sh rs all` | CSI-RS 的映射与信道估计、SRS 的信道估计 |
@@ -31,6 +32,8 @@ python3 notebook/check_pusch_negative.py "${AERIAL_XSAI_WORK:-$HOME/.cache/aeria
 编码负例打印 `FAILED` 后，运行脚本会核对恰好报告一位速率匹配和一位最终输出错误。PUSCH 负例先构造一个独立的参考副本，再检查 QEMU 和 gem5 是否均报告 `grid_errors=1`。
 
 ## 官方 IQ 对照
+
+固定 4 RB、MCS 2 的官方 MATLAB PUSCH 参考从同一份录制 IQ 独立计算，复现见 [5GModel 接收对照](../validation/5gmodel/README_CN.md#pusch-接收对照)。
 
 发布包包含合成向量及已有的[统计汇总](validation/)，供离线快速验证。要复跑官方 CUDA IQ，需要 NumPy、之前保存的 `.npz` 样本、`config.json` 和同源的 Vortex `part-*.jsonl` 归档。`check_iq_corpus.py` 按 SHA‑256 校验输入，再逐样本对比 CRC 与载荷误码。
 

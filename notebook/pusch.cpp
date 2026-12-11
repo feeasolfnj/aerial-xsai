@@ -11,6 +11,7 @@
 
 #include <array>
 #include <bit>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -78,6 +79,22 @@ static void read_exact(const std::string &dir, const char *name, std::array<T, n
         std::exit(2);
     }
     std::fclose(file);
+}
+
+template<class T, size_t n>
+static void write_exact(const std::string &dir, const char *name, const std::array<T, n> &value)
+{
+    const std::string path = dir + "/" + name;
+    FILE *file = std::fopen(path.c_str(), "wb");
+    if (!file) {
+        std::perror(path.c_str());
+        std::exit(2);
+    }
+    const size_t count = std::fwrite(value.data(), sizeof(T), n, file);
+    if (std::fclose(file) != 0 || count != n) {
+        std::fprintf(stderr, "Failed to write %s\n", path.c_str());
+        std::exit(2);
+    }
 }
 
 static uint64_t cycles()
@@ -209,17 +226,19 @@ static void check_capture(Buffers &b, const std::string &dir)
 int main(int argc, char **argv)
 {
     if (argc < 2) {
-        std::fprintf(stderr, "Usage: %s NOTEBOOK_ASSET_DIR [--capture-only|--rv0-only] [CUDA_IQ_CAPTURE_DIR ...]\n", argv[0]);
+        std::fprintf(stderr, "Usage: %s NOTEBOOK_ASSET_DIR [--capture-only|--rv0-only] [CUDA_IQ_CAPTURE_DIR ...]\n"
+                             "       %s NOTEBOOK_ASSET_DIR --decode-iq CAPTURE_DIR SLOT RESULT_FILE [TRACE_DIR]\n", argv[0], argv[0]);
         return 2;
     }
+    const bool decode_iq = argc > 2 && !std::strcmp(argv[2], "--decode-iq");
     const bool capture_only = argc > 2 && !std::strcmp(argv[2], "--capture-only");
     const bool rv0_only = argc > 2 && !std::strcmp(argv[2], "--rv0-only");
-    if (capture_only && argc < 4)
+    if ((capture_only && argc < 4) || (decode_iq && argc != 6 && argc != 7))
         return 2;
     std::setvbuf(stdout, nullptr, _IOLBF, 0);
     const std::string dir = argv[1];
     static Buffers b{};
-    if (!capture_only) {
+    if (!capture_only && !decode_iq) {
         read_exact(dir, "reference-payload.bin", b.payload);
         read_exact(dir, "reference-code.bin", b.code_ref);
         read_exact(dir, "reference-rm.bin", b.rate_ref);
@@ -236,6 +255,43 @@ int main(int argc, char **argv)
         for (unsigned bit = 0; bit < 8; ++bit)
             crc = ((crc << 1) & mask) ^ ((crc >> (TBCRC - 1)) ? poly : 0);
         b.crc_table[i] = crc;
+    }
+
+    if (decode_iq) {
+        unsigned slot = 0;
+        const char *end = argv[4] + std::strlen(argv[4]);
+        const auto parsed = std::from_chars(argv[4], end, slot);
+        if (parsed.ec != std::errc{} || parsed.ptr != end || slot >= 20) {
+            std::fprintf(stderr, "Invalid 30 kHz PUSCH slot: %s\n", argv[4]);
+            return 2;
+        }
+        read_exact(argv[3], "iq.bin", b.iq);
+        const auto elapsed = receive(b, 0, slot);
+        FILE *output = std::fopen(argv[5], "wb");
+        if (!output) {
+            std::perror(argv[5]);
+            return 2;
+        }
+        // Wire format: one CRC status byte (0 = pass), then the decoded TB.
+        const bool written = std::fputc(b.crc != 0, output) != EOF
+                          && std::fwrite(b.recovered.data(), 1, b.recovered.size(), output) == b.recovered.size();
+        if (std::fclose(output) != 0 || !written) {
+            std::fprintf(stderr, "Failed to write complete PUSCH result to %s\n", argv[5]);
+            return 2;
+        }
+        if (argc == 7) {
+            const std::string trace = argv[6];
+            write_exact(trace, "dmrs.bin", b.dmrs);
+            write_exact(trace, "ls.bin", b.ls);
+            write_exact(trace, "channel.bin", b.h);
+            write_exact(trace, "noise.bin", b.noise);
+            write_exact(trace, "demapper.bin", b.raw);
+            write_exact(trace, "llr.bin", b.llr);
+            write_exact(trace, "stats.bin", b.stats);
+        }
+        std::printf("XSAI_PUSCH slot=%u tb_bytes=%zu crc_status=%u crc_remainder=%u rx_cycles=%llu\n",
+                    slot, b.recovered.size(), b.crc != 0, b.crc, static_cast<unsigned long long>(elapsed));
+        return 0;
     }
 
     unsigned errors = 0;
