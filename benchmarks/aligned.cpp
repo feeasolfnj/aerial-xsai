@@ -17,6 +17,10 @@ extern "C" {
 #include <stdexcept>
 #include <string_view>
 
+#ifdef AERIAL_GEM5_PROFILE
+extern "C" void m5_exit(uint64_t);
+#endif
+
 #define STAGE(prefix, number, args) void prefix##_stage_##number(args &, unsigned)
 
 STAGE(decoder, 0, decode_args_t);
@@ -72,9 +76,15 @@ struct Measurement {
     template <class Function>
     void stage(const char *name, Function function)
     {
+#ifdef AERIAL_GEM5_PROFILE
+        m5_exit(0); // The gem5 controller resets statistics before this stage.
+#endif
         const auto start = count();
         function();
         const auto end = count();
+#ifdef AERIAL_GEM5_PROFILE
+        m5_exit(0); // Snapshot before printing counters or checking results.
+#endif
         const Count delta{end.cycles - start.cycles, end.instructions - start.instructions};
         total.cycles += delta.cycles;
         total.instructions += delta.instructions;

@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 from statistics import median
 import subprocess
 import tempfile
@@ -36,7 +37,7 @@ STAGES = (
 BENCH_LINE = re.compile(r"^BENCH name=(\w+) cycles=(\d+) instructions=(\d+)$", re.MULTILINE)
 
 
-def build(work, native):
+def build(work, native, profile_repo=None):
     build_dir = work / ("x86" if native else "rv64")
     build_dir.mkdir()
     cc, cxx = ("gcc", "g++") if native else ("riscv64-linux-gnu-gcc", "riscv64-linux-gnu-g++")
@@ -61,6 +62,11 @@ def build(work, native):
             command([cxx, *flags, "-std=c++20", *defines, "-I", ROOT / "notebook",
                      "-I", SOURCE / "kernels" / directory, "-c", ROOT / "notebook/stage.cpp", "-o", obj])
             objects.append(obj)
+    if profile_repo is not None:
+        marker = build_dir / "m5_exit.o"
+        command([cc, *arch, "-I", profile_repo / "include", "-c", SOURCE / "m5_exit.S", "-o", marker])
+        objects.append(marker)
+        flags.append("-DAERIAL_GEM5_PROFILE")
     executable = build_dir / "aerial-xsai-bench"
     command([cxx, *flags, "-std=c++20", *([] if native else ["-static"]),
              SOURCE / "aligned.cpp", SOURCE / "kernels/llr.cpp", ROOT / "phy_serial.cpp",
@@ -73,14 +79,16 @@ def run_case(module, trial, args, out, program, fixture_dir):
     task_dir = out / module / f"trial-{trial + 1}"
     task_dir.mkdir(parents=True)
     backend = args.backend
-    sim_repo = Path(os.environ.get("AERIAL_GEM5_REPO", Path.home() / "gem5-xsai/source")).resolve()
-    gem5 = Path(os.environ.get("AERIAL_GEM5_BINARY", sim_repo / "build/RISCV_MATRIX/gem5.opt")).resolve()
     if backend == "gem5":
-        command = [gem5, "--listener-mode=off", f"--outdir={task_dir}", "configs/example/se.py",
+        config = SOURCE / "se-stages.py" if args.profile else "configs/example/se.py"
+        command = [args.gem5, "--listener-mode=off", f"--outdir={task_dir}", config,
                    "-c", program, f"--options={module} {fixture_dir}", "--output=program.out",
                    "--num-cpus=1", "--mem-type=SimpleMemory", "--mem-size=512MB",
                    "--no-pf", "--no-l3cache", "--warmup-insts-no-switch=0"]
-        cwd = sim_repo
+        if args.profile:
+            for setting in ("enableTea=True", "enableDip=True", "teaSamplePeriod=1", "dipSamplePeriod=1"):
+                command.extend(["--param", f"system.cpu[0].{setting}"])
+        cwd = args.sim_repo
         console = task_dir / "sim.log"
     else:
         command = [*(["qemu-riscv64"] if backend == "qemu" else []), program, module, fixture_dir]
@@ -117,12 +125,22 @@ def main():
     parser.add_argument("cases", nargs="*", metavar="MODULE",
                         help=f"all (default) or one or more of: {', '.join(CASES)}")
     parser.add_argument("--backend", choices=("gem5", "qemu", "native"), default="gem5")
+    parser.add_argument("--profile", action="store_true",
+                        help="collect per-stage gem5-XSAI Top-down, TEA, DIP, cache and stall metrics")
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--repeat", type=int, default=1)
     parser.add_argument("--timeout", type=int, default=1800,
                         help="host timeout per simulation in seconds (default: 1800)")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
+    if args.profile and args.backend != "gem5":
+        parser.error("--profile requires --backend gem5")
+    if args.backend == "gem5":
+        args.sim_repo = Path(os.environ.get("AERIAL_GEM5_REPO", Path.home() / "gem5-xsai/source")).resolve()
+        default_gem5 = args.sim_repo / "build/RISCV_MATRIX/gem5.opt"
+        args.gem5 = Path(os.environ.get("AERIAL_GEM5_BINARY", default_gem5)).resolve()
+        if not args.gem5.is_file() or not (args.sim_repo / "configs/example/se.py").is_file():
+            parser.error("Check AERIAL_GEM5_REPO and AERIAL_GEM5_BINARY (built gem5-XSAI required)")
     if min(args.jobs, args.repeat, args.timeout) < 1:
         parser.error("--jobs, --repeat and --timeout must be positive")
     unknown = set(args.cases) - set(CASES) - {"all"}
@@ -143,12 +161,17 @@ def main():
         work = Path(temp)
         subprocess.run(["bash", ROOT / "scripts/setup.sh"], env={**os.environ, "AERIAL_XSAI_WORK": str(work)},
                        check=True)
-        program = build(work, args.backend == "native")
+        program = build(work, args.backend == "native", args.sim_repo if args.profile else None)
+        if args.profile:
+            shutil.copy2(program, out / "profile.elf")
         (out / "build.log").write_text((program.parent / "build.log").read_text())
         with ThreadPoolExecutor(max_workers=args.jobs) as pool:
             jobs = {case: [pool.submit(run_case, case, trial, args, out, program, work / "fixtures")
                            for trial in range(args.repeat)] for case in selected}
             results = {case: [job.result() for job in group] for case, group in jobs.items()}
+    if args.profile:
+        from collect_profile import collect
+        collect(out)
     with (out / "results.csv").open("w", newline="") as handle:
         writer = csv.writer(handle)
         writer.writerow(("module", "test_conditions", "backend", "trials", "cycles", "retired_instructions",

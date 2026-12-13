@@ -40,6 +40,23 @@ AERIAL_PUSCH_TIME_DOMAIN=1 bash notebook/run_pusch.sh all rb4-mcs2 --rv0-only
 
 `preflight` 跑 x86 和 QEMU；`all` 还会运行 gem5；`gem5` 复用已经编译的 RISC‑V ELF。默认把展开的向量、程序和日志放在 `~/.cache/aerial-xsai/`，可用 `AERIAL_XSAI_WORK` 改到其他 Linux 目录。更多配置、负例和官方 IQ 回放见[复现手册](docs/REPRODUCING.md)。
 
+## gem5-XSAI 性能分析
+
+在仓库根目录设置好上面的模拟器路径后，给 [Benchmark 入口](benchmarks/bench.py) 加上 `--profile` 即可采集各计算阶段的性能指标。建议先用较短的 LLR 用例检查环境。
+
+```bash
+# 快速检查
+python3 benchmarks/bench.py --backend gem5 --profile llr
+# 只分析 50 RB 译码
+python3 benchmarks/bench.py --backend gem5 --profile decoder50
+# 跑八个模块，最多并行启动四个独立的单核仿真实例
+python3 benchmarks/bench.py --backend gem5 --profile --jobs 4 --timeout 3600 all
+```
+
+终端会打印结果目录。先看 `modules.csv` 比较周期、退休指令数、IPC、Cache 命中率、分支预测失败和各类停顿，再看 `stages.csv` 确认时间花在哪一步。例如，译码可以分开看速率恢复、LDPC 译码、码块 CRC 和传输块 CRC 与打包。
+
+详细采集仅支持 gem5-XSAI。省略 `--profile` 即可按原方式运行。标记位置、指标含义、原始快照和复算命令见[性能分析手册](benchmarks/README_CN.md#gem5-xsai-分阶段性能分析)。
+
 ## 版本和许可
 
 - NVIDIA Aerial Release 26‑2，`4f65f97c1d5f701ce911f7dda8f1b1f3f0c7693c`
