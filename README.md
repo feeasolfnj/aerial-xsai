@@ -11,10 +11,19 @@ NVIDIA Aerial 5G PHY 的 RISC-V CPU 移植实验。下行编码实现在 `encode
 | FFT、IFFT、DFT、IDFT、OFDM | 浮点变换和 CP 插入、去除。DFT-s-OFDM 的变换单独验证 |
 | MIMO | 2 层、4 层和双用户的估计、均衡、LLR 与分流 |
 | CSI-RS、SRS | CSI-RS 映射与解扩，272 RB 单端口 SRS 的序列、滤波与信道估计 |
+| [cuPHY PUSCH RX CPU 接口](integration/cuphy-pusch-rx/README.md) | 4 RB 录制 IQ 的连续时隙回放、单 UE HARQ 软合并、PUSCH UCI 解复用与译码、仅 UCI、多个 CSI Part 2 报告、分阶段输出、固定工况 HDF5 回放 |
+| [cuPHY PDSCH TX CPU 接口](pdsch/README.md) | 50 RB 单层 16-QAM，从传输块编码到 FP16/FP32 资源网格 |
+| [控制信道计算](control/README.md) | PRACH、PUCCH F0–F3、Polar/UCI、PDCCH 和 SSB/PBCH 的代表性工况 |
+| [cuPHY PUCCH RX CPU 接口](integration/cuphy-pucch-rx/README.md) | 30 kHz 单小区 F0–F4，HARQ、SR、CSI Part 1、DTX 和 CRC |
+| [cuPHY PRACH RX CPU 接口](integration/cuphy-prach-rx/README.md) | Format 0/B4 的长短前导、多小区 occasion 处理、前导编号、功率和时延回报 |
+| [OAI MAC 与 FAPI 回放](integration/oai-fapi/README.md) | 固定 4 RB 的 PUSCH 调度与 CRC/TB 回报，PUSCH UCI 和 PUCCH HARQ 回报，以及 PRACH RACH 回报入口 |
+| [同进程回放](integration/l1-replay/README.md) | 在同一个 RV64 程序中依次调用 PUSCH 接收、PDSCH 发射、PRACH、PUCCH F0/F1 和 Polar 阶段 |
+| [cuphycontroller_scf CPU 离线入口](integration/cuphycontroller-scf/README.md) | 可选的 SSB/SIB1、四步随机接入、NAS 注册及模拟 UPF 的 PDU Session 和 IPv4/UDP 收发，支持 SCF FAPI 调度、PDCCH/DCI、PDSCH/PUSCH OFDM 和 PUCCH HARQ 回报 |
+| [Open5GS 核心网联调](integration/open5gs/README.md) | 单个原生 OAI 进程连续驱动 406 个时隙，gem5-XSAI 执行基带处理，模拟 O-RU 和 UE 完成搜网、注册、PDU Session、Ping 和双向 UDP |
 
 八项与 Aerial-Vortex 对齐的独立 Benchmark 见[运行手册](benchmarks/README_CN.md)，覆盖 DLSCH 编码、50 RB ULSCH 译码、PUSCH 信道估计、符号处理、定点测量、INT16 LLR、2048 点 Q15 DFT 和 IDFT。
 
-完整 cuPHY API、官方 notebook 外层循环、多层 TB 译码及控制信道仍在移植范围之外。详见[验证记录](docs/VALIDATION.md)。
+本实验实现了上述传统 PHY 路径的有限配置。尚缺通用多用户多层传输块处理、完整的 PUSCH UCI-only 配置覆盖、控制信道和参考信号的统一时隙接口、多模块 HDF5 用例支持及 `cuphycontroller_scf` 的 CPU 实时运行路径。已有历史验证见[验证记录](docs/VALIDATION.md)。
 
 ## 本地复现
 

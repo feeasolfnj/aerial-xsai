@@ -9,6 +9,7 @@
 #include "args.h"
 #include "aerial_metrics.h"
 #include "profile.h"
+#include "slot-layout.hpp"
 #ifdef VORTEX_MIMO_LAYER_CODEWORD
 // 38.212 CB allocation is in groups of Qm*num_layers coded bits. RE in
 // the generated coding profile counts layer-symbols, not physical tones.
@@ -18,6 +19,10 @@ constexpr unsigned CODE_LAYERS=1;
 #endif
 static_assert(RE%CODE_LAYERS==0&&G==RE*QM,"invalid codeword geometry");
 constexpr unsigned PHY_RE=RE/CODE_LAYERS,STEP_E=QM*CODE_LAYERS;
+#if STAGE == 4 || STAGE == 8
+static_assert(PHY_RE == F * pusch_slot::DataSymbols.size(), "PUSCH rate matching does not match slot allocation");
+#endif
+constexpr unsigned ND = pusch_slot::DmrsSymbols.size();
 constexpr unsigned GW=(G+31)/32,USABLE=(N-2)*Z-(K-KP),NLO=CB-(PHY_RE%CB),ELO=STEP_E*(PHY_RE/CB),EHI=ELO+STEP_E;
 constexpr unsigned FIN=FILTER_IN*6,FOUT=FIN,FW=FIN+1;
 constexpr unsigned TILE=W<=1?1:W<=2?2:W<=4?4:W<=8?8:16;
@@ -71,35 +76,92 @@ __kernel void kernel_main(arg_t* __UNIFORM__ a){unsigned tid=threadIdx.x,nt=bloc
 #endif
     if(gd%32&&i==gw-1)v&=(1u<<(gd%32))-1;out[i]=v;
 #elif STAGE==3
-    if(i>=(NP+15)/16)return;auto lut=reinterpret_cast<const uint32_t*>(p[0]);auto out=reinterpret_cast<IQ*>(p[1]);uint32_t ci=((1u<<17)*(14*a->slot+3)*(2*a->dmrs_id+1)+2*a->dmrs_id+a->scid)&0x7fffffffu;uint32_t g=gold(ci,lut[2*i],lut[2*i+1]);
-    for(unsigned j=0;j<16&&i*16+j<NP;++j)out[i*16+j]={(g>>(2*j)&1)?-1.f:1.f,(g>>(2*j+1)&1)?-1.f:1.f};
+    constexpr unsigned words = (NP + 15) / 16;
+    if (i >= ND * words) return;
+    const unsigned pilot = i / words, word = i % words;
+    const unsigned symbol = pusch_slot::DmrsSymbols[pilot];
+    const auto *lut = reinterpret_cast<const uint32_t *>(p[0]);
+    auto *out = reinterpret_cast<IQ *>(p[1]) + pilot * NP;
+    const uint32_t ci = ((1u << 17) * (14 * a->slot + symbol + 1) * (2 * a->dmrs_id + 1)
+                         + 2 * a->dmrs_id + a->scid) & 0x7fffffffu;
+    const uint32_t g = gold(ci, lut[2 * word], lut[2 * word + 1]);
+    for (unsigned j = 0; j < 16 && word * 16 + j < NP; ++j)
+        out[word * 16 + j] = {(g >> (2 * j) & 1) ? -1.f : 1.f, (g >> (2 * j + 1) & 1) ? -1.f : 1.f};
 #elif STAGE==4
-    if(i>=NS*CARRIER)return;unsigned s=i/CARRIER,f=i%CARRIER;auto dm=reinterpret_cast<const IQ*>(p[0]);auto bits=reinterpret_cast<const uint32_t*>(p[1]);auto out=reinterpret_cast<IQ*>(p[2]);IQ x{0,0};
-    if(f<F&&s==2&&!(f&1))x=dm[f/2];else if(f<F&&s>=3){unsigned m=QM*((s-3)*F+f),mi=0,mq=0;for(unsigned j=0;j<QM/2;++j){unsigned t=m+2*j;mi|=((bits[t/32]>>(t%32))&1u)<<j;++t;mq|=((bits[t/32]>>(t%32))&1u)<<j;}x={AMP_TX[mi],AMP_TX[mq]};}out[i]=x;
+    if (i >= NS * CARRIER) return;
+    const unsigned s = i / CARRIER, f = i % CARRIER;
+    const auto *dm = reinterpret_cast<const IQ *>(p[0]);
+    const auto *bits = reinterpret_cast<const uint32_t *>(p[1]);
+    auto *out = reinterpret_cast<IQ *>(p[2]);
+    IQ x{0, 0};
+    if (f < F && (pusch_slot::DmrsMask & (1u << s)) && !(f & 1)) {
+        x = dm[pusch_slot::index_at(pusch_slot::DmrsMask, s) * NP + f / 2];
+    } else if (f < F && (pusch_slot::DataMask & (1u << s))) {
+        const unsigned m = QM * (pusch_slot::index_at(pusch_slot::DataMask, s) * F + f);
+        unsigned mi = 0, mq = 0;
+        for (unsigned j = 0; j < QM / 2; ++j) {
+            const unsigned t = m + 2 * j;
+            mi |= ((bits[t / 32] >> (t % 32)) & 1u) << j;
+            mq |= ((bits[(t + 1) / 32] >> ((t + 1) % 32)) & 1u) << j;
+        }
+        x = {AMP_TX[mi], AMP_TX[mq]};
+    }
+    out[i] = x;
 #elif STAGE==5
-    if(i>=NR*NP)return;unsigned r=i/NP,f=i%NP;auto rx=reinterpret_cast<const uint32_t*>(p[0]);auto dm=reinterpret_cast<const IQ*>(p[1]);auto out=reinterpret_cast<IQ*>(p[2]);IQ y=hread(rx[(r*NS+2)*F+2*f]),z=dm[f];out[i]=mul(y,{z.r*IQPSK,-z.i*IQPSK});
+    if (i >= NR * ND * NP) return;
+    const unsigned r = i / NP % NR, pilot = i / (NR * NP), f = i % NP;
+    const auto *rx = reinterpret_cast<const uint32_t *>(p[0]);
+    const auto *dm = reinterpret_cast<const IQ *>(p[1]);
+    auto *out = reinterpret_cast<IQ *>(p[2]);
+    const auto y = hread(rx[(r * NS + pusch_slot::DmrsSymbols[pilot]) * F + 2 * f]);
+    const auto z = dm[pilot * NP + f];
+    out[i] = mul(y, {z.r * IQPSK, -z.i * IQPSK});
 #elif STAGE==6
-    if(i>=NR*F)return;constexpr unsigned PRB_OUT=FILTER_IN/2;unsigned r=i/F,f=i%F,k=f/FOUT,u=f%FOUT,last=(RB+PRB_OUT-1)/PRB_OUT-1,base=k==0?0:k==last?RB-FILTER_IN:PRB_OUT*k-PRB_OUT/2,filter=k==0?1:k==last?2:0,off=k==0?0:k==last?FOUT:FOUT/2;if(k==last&&(RB%2))u+=12;
+    if(i>=NR*ND*F)return;constexpr unsigned PRB_OUT=FILTER_IN/2;unsigned r=i/F,f=i%F,k=f/FOUT,u=f%FOUT,last=(RB+PRB_OUT-1)/PRB_OUT-1,base=k==0?0:k==last?RB-FILTER_IN:PRB_OUT*k-PRB_OUT/2,filter=k==0?1:k==last?2:0,off=k==0?0:k==last?FOUT:FOUT/2;if(k==last&&(RB%2))u+=12;
     auto ls=reinterpret_cast<const IQ*>(p[0])+r*NP;auto w=reinterpret_cast<const float*>(p[1]);auto s=reinterpret_cast<const IQ*>(p[2]);auto us=reinterpret_cast<const IQ*>(p[3]);auto out=reinterpret_cast<IQ*>(p[4]);IQ v{0,0};
     for(unsigned j=0;j<FIN;++j){IQ x=mul(ls[base*6+j],s[j]);float y=w[(filter*FIN+j)*FW+u+1];v.r+=x.r*y;v.i+=x.i*y;}out[i]=mul(v,us[off+u+1]);
 #elif STAGE==7
-    unsigned r=blockIdx.x;auto rx=reinterpret_cast<const uint32_t*>(p[0]);auto dm=reinterpret_cast<const IQ*>(p[1]);auto h=reinterpret_cast<const IQ*>(p[2]);auto out=reinterpret_cast<float*>(p[3]);float v=0;
-    for(unsigned f=tid;f<F;f+=nt){IQ y=hread(rx[(r*NS+2)*F+f]),z{0,0};if(!(f&1))z=mul(h[r*F+f],dm[f/2]);float dr=y.r-z.r,di=y.i-z.i;v+=dr*dr+di*di;}auto q=reinterpret_cast<float*>(__local_mem());q[tid]=v;__syncthreads();for(unsigned d=nt/2;d;d>>=1){if(tid<d)q[tid]+=q[tid+d];__syncthreads();}if(!tid){float n=q[0]/F;out[r]=n;out[NR+r]=1.f/(n<.00025f?.00025f:n);}
+    const unsigned r = blockIdx.x;
+    const auto *rx = reinterpret_cast<const uint32_t *>(p[0]);
+    const auto *dm = reinterpret_cast<const IQ *>(p[1]);
+    const auto *h = reinterpret_cast<const IQ *>(p[2]);
+    auto *out = reinterpret_cast<float *>(p[3]);
+    float v = 0;
+    for (unsigned pilot = 0; pilot < ND; ++pilot) {
+        const unsigned symbol = pusch_slot::DmrsSymbols[pilot];
+        for (unsigned f = tid; f < F; f += nt) {
+            const auto y = hread(rx[(r * NS + symbol) * F + f]);
+            const IQ z = (f & 1) ? IQ{0, 0} : mul(h[(pilot * NR + r) * F + f], dm[pilot * NP + f / 2]);
+            const float dr = y.r - z.r, di = y.i - z.i;
+            v += dr * dr + di * di;
+        }
+    }
+    auto *q = reinterpret_cast<float *>(__local_mem());
+    q[tid] = v;
+    __syncthreads();
+    for (unsigned d = nt / 2; d; d >>= 1) {
+        if (tid < d) q[tid] += q[tid + d];
+        __syncthreads();
+    }
+    if (!tid) {
+        const float noise = q[0] / (ND * F);
+        out[r] = noise;
+        out[NR + r] = 1.f / (noise < .00025f ? .00025f : noise);
+    }
 #elif STAGE==8
-    if(i>=RE)return;unsigned s=3+i/F,f=i%F;auto rx=reinterpret_cast<const uint32_t*>(p[0]);auto h=reinterpret_cast<const IQ*>(p[1]);auto n=reinterpret_cast<const float*>(p[2]);auto out=reinterpret_cast<float*>(p[3]);IQ v{0,0};
+    if(i>=RE)return;unsigned s=pusch_slot::DataSymbols[i/F],f=i%F;auto rx=reinterpret_cast<const uint32_t*>(p[0]);auto h=reinterpret_cast<const IQ*>(p[1]);auto n=reinterpret_cast<const float*>(p[2]);auto out=reinterpret_cast<float*>(p[3]);IQ v{0,0};
     // For a single transmitted layer, noise-diagonal MMSE with unbiased
     // QPSK soft metrics reduces to the weighted matched-filter statistic.
-    float gain=0;for(unsigned r=0;r<NR;++r){IQ x=h[r*F+f],y=hread(rx[(r*NS+s)*F+f]);IQ z=mul({x.r,-x.i},y);v.r+=z.r*n[NR+r];v.i+=z.i*n[NR+r];if constexpr(QM>2)gain+=(x.r*x.r+x.i*x.i)*n[NR+r];}
+    const unsigned pilot = pusch_slot::closest_dmrs(s);
+    float gain=0;for(unsigned r=0;r<NR;++r){IQ x=h[(pilot*NR+r)*F+f],y=hread(rx[(r*NS+s)*F+f]);IQ z=mul({x.r,-x.i},y);v.r+=z.r*n[NR+r];v.i+=z.i*n[NR+r];if constexpr(QM>2)gain+=(x.r*x.r+x.i*x.i)*n[NR+r];}
     if constexpr(QM==2){out[2*i]=2*SQRT2*v.r;out[2*i+1]=2*SQRT2*v.i;}
     else {for(unsigned axis=0;axis<2;++axis){float obs=axis?v.i:v.r;float low[QM/2],high[QM/2];for(unsigned j=0;j<QM/2;++j)low[j]=high[j]=1e30f;for(unsigned c=0;c<(1u<<(QM/2));++c){float x=AMP_RX[c],d=gain*x*x-2*obs*x;for(unsigned j=0;j<QM/2;++j){float& m=(c&(1u<<j))?high[j]:low[j];if(d<m)m=d;}}for(unsigned j=0;j<QM/2;++j)out[QM*i+2*j+axis]=high[j]-low[j];}}
 #elif STAGE==9
     if(i>=GW)return;auto in=reinterpret_cast<const float*>(p[0]);auto lut=reinterpret_cast<const uint32_t*>(p[1]);auto out=reinterpret_cast<float*>(p[2]);uint32_t g=gold((a->rnti<<15)+a->data_id,lut[2*i],lut[2*i+1]);for(unsigned j=0;j<32;++j){unsigned k=i*32+j;if(k<G)out[k]=(g>>j&1)?-in[k]:in[k];}
 #elif STAGE==10
-#ifdef VORTEX_PUSCH_UCI_UNSCRAMBLED
-    const unsigned gd=a->bank,re=gd/STEP_E,nlo=CB-(re%CB),elo=STEP_E*(re/CB),ehi=elo+STEP_E;
-#else
-    constexpr unsigned nlo=NLO,elo=ELO,ehi=EHI;
-#endif
+    // With UCI, bank carries the coded UL-SCH length after demultiplexing.
+    const unsigned re=a->bank/STEP_E,nlo=a->bank?CB-(re%CB):NLO;
+    const unsigned elo=a->bank?STEP_E*(re/CB):ELO,ehi=elo+STEP_E;
     if(i>=CB*N*Z)return;unsigned b=i/(N*Z),local=i%(N*Z),e=b<nlo?elo:ehi,n=e/QM,off=b<nlo?b*elo:nlo*elo+(b-nlo)*ehi;auto in=reinterpret_cast<const float*>(p[0]);auto app=reinterpret_cast<float*>(p[1]);auto soft=reinterpret_cast<float*>(p[2]);float x=0;
     if(local>=KP&&local<K){soft[i]=app[i]=64;return;}else if(local>=2*Z){unsigned v=local-2*Z-(local>=K?K-KP:0);unsigned start=rv_start(a->rv);v=(v+USABLE-start)%USABLE;for(unsigned j=v;j<e;j+=USABLE)x+=in[off+(j%n)*QM+j/n];}
     if(!a->ndi)x+=soft[i];soft[i]=clamp(x,128);app[i]=clamp(x,32);
@@ -125,9 +187,9 @@ __kernel void kernel_main(arg_t* __UNIFORM__ a){unsigned tid=threadIdx.x,nt=bloc
     if(i>=CB*M*W)return;unsigned b=i/(M*W),r=(i/W)%M,w=i%W;auto d=reinterpret_cast<uint32_t*>(p[0])+(b*N+KB)*W;auto p4=reinterpret_cast<const uint32_t*>(p[1])+b*4*W;auto rows=reinterpret_cast<const uint32_t*>(p[2]),cols=rows+M+1,sh=cols+NNZ;
     if(r<4){d[r*W+w]=p4[r*W+w];return;}uint32_t v=d[r*W+w];for(unsigned e=rows[r];e<rows[r+1];++e)if(cols[e]>=KB&&cols[e]<KB+4)v^=rotated(p4+(cols[e]-KB)*W,sh[e],w);d[r*W+w]=v;
 #elif STAGE==15
-    MetricGeometry g{NR,1,F,0,F,NS,1,1,1,1u<<2};metric_reduce(g,reinterpret_cast<const uint32_t*>(p[0]),reinterpret_cast<const float*>(p[1]),reinterpret_cast<const float*>(p[2]),reinterpret_cast<float*>(p[3]),true);
+    MetricGeometry g{NR,1,F,0,F,NS,ND,ND,1,pusch_slot::DmrsMask};metric_reduce(g,reinterpret_cast<const uint32_t*>(p[0]),reinterpret_cast<const float*>(p[1]),reinterpret_cast<const float*>(p[2]),reinterpret_cast<float*>(p[3]),true);
 #elif STAGE==16
-    MetricGeometry g{NR,1,F,0,F,NS,1,1,1,1u<<2};auto n=reinterpret_cast<const float*>(p[2]);float sum=0;for(unsigned r=0;r<NR;++r)sum+=n[r];float db=metric_db(sum/NR)+.5f;
+    MetricGeometry g{NR,1,F,0,F,NS,ND,ND,1,pusch_slot::DmrsMask};auto n=reinterpret_cast<const float*>(p[2]);float sum=0;for(unsigned r=0;r<NR;++r)sum+=n[r];float db=metric_db(sum/NR)+.5f;
     metric_finish(g,reinterpret_cast<const float*>(p[0]),reinterpret_cast<float*>(p[1]),db,db);
 #else
 #error STAGE 0..16

@@ -4,10 +4,7 @@
  */
 #include "vx_spawn2.h"
 #include "args.h"
-#include "profile.h"
-#ifdef AERIAL_PUSCH_OFDM
-#include "../transforms/fft.h"
-#endif
+#include "pusch_rx.hpp"
 
 #include <array>
 #include <bit>
@@ -34,40 +31,41 @@ DECLARE(13) DECLARE(14) DECLARE(15) DECLARE(16)
 constexpr std::array<Stage, 17> stages = {stage_0, stage_1, stage_2, stage_3,
     stage_4, stage_5, stage_6, stage_7, stage_8, stage_9, stage_10, stage_11,
     stage_12, stage_13, stage_14, stage_15, stage_16};
-constexpr unsigned GW = (G + 31) / 32;
-constexpr unsigned filter = FILTER_IN * 6;
+template<class T, size_t n>
+static bool load_rx_asset(const std::string &dir, const char *name, std::array<T, n> &value)
+{
+    const std::string path = dir + "/" + name;
+    FILE *file = std::fopen(path.c_str(), "rb");
+    if (!file) {
+        std::perror(path.c_str());
+        return false;
+    }
+    const bool complete = std::fread(value.data(), sizeof(T), n, file) == n
+                          && std::fgetc(file) == EOF && !std::ferror(file);
+    std::fclose(file);
+    if (!complete)
+        std::fprintf(stderr, "Invalid fixture %s, expected %zu bytes\n", path.c_str(), n * sizeof(T));
+    return complete;
+}
 
-#ifndef AERIAL_PUSCH_OFDM
-struct IQ { float r, i; };
-#endif
-struct Buffers {
-    std::array<uint8_t, A / 8> payload, recovered;
-    std::array<uint32_t, CB * KB * W> cb;
-    std::array<uint32_t, CB * N * W> code, code_ref;
-    std::array<uint32_t, CB * 4 * W> parity;
-    std::array<uint32_t, GW> bits;
-    std::array<IQ, NP> dmrs;
-    std::array<IQ, NS * CARRIER> grid, grid_ref;
-    std::array<uint32_t, NR * NS * F> iq;
-    std::array<IQ, NR * NP> ls;
-    std::array<IQ, NR * F> h;
-    std::array<float, NR * 2> noise;
-    std::array<float, G> raw, llr;
-    std::array<uint8_t, G> rate_ref;
-    std::array<float, CB * N * Z> app, soft;
-    std::array<float, CB * NNZ * Z> msg;
-    std::array<uint8_t, CB * N * Z> hard;
-    std::array<uint32_t, CB * 2> stats;
-    std::array<uint32_t, M + 1 + NNZ * 2> table;
-    std::array<uint32_t, GW * 2> gold;
-    std::array<float, 3 * filter * (filter + 1)> wfreq;
-    std::array<IQ, filter> shift;
-    std::array<IQ, 2 * filter + 1> unshift;
-    std::array<uint32_t, 256> crc_table;
-    std::array<float, NR * 2 + 1> metric_partial;
-    std::array<float, NR + 10> metrics;
-    uint32_t crc;
-};
+bool load_rx_assets(Buffers &b, const std::string &dir)
+{
+    if (!load_rx_asset(dir, "table.bin", b.table)
+        || !load_rx_asset(dir, "gold_lut.bin", b.gold)
+        || !load_rx_asset(dir, "wfreq.bin", b.wfreq)
+        || !load_rx_asset(dir, "shift.bin", b.shift)
+        || !load_rx_asset(dir, "unshift.bin", b.unshift))
+        return false;
+    constexpr uint32_t mask = (1u << TBCRC) - 1;
+    constexpr uint32_t poly = TBCRC == 16 ? 0x1021u : 0x864cfbu;
+    for (unsigned i = 0; i < b.crc_table.size(); ++i) {
+        uint32_t crc = i << (TBCRC - 8);
+        for (unsigned bit = 0; bit < 8; ++bit)
+            crc = ((crc << 1) & mask) ^ ((crc >> (TBCRC - 1)) ? poly : 0);
+        b.crc_table[i] = crc;
+    }
+    return true;
+}
 
 template<class T, size_t n>
 static void read_exact(const std::string &dir, const char *name, std::array<T, n> &value)
@@ -110,9 +108,10 @@ static uint64_t cycles()
 
 static uint64_t call(unsigned stage, unsigned work_items, unsigned rv,
                      std::initializer_list<const void *> pointers, unsigned slot = 0,
-                     bool new_data = true)
+                     bool new_data = true, unsigned coded_bits = 0, PuschScrambling scrambling = {})
 {
-    arg_t args{{}, slot, 1234, 0, 41, 0, 12, rv, new_data, 0};
+    arg_t args{{}, slot, scrambling.rnti, scrambling.data_id, scrambling.dmrs_id, scrambling.scid,
+               12, rv, new_data, coded_bits};
     unsigned i = 0;
     for (const void *address : pointers)
         args.p[i++] = reinterpret_cast<uintptr_t>(address);
@@ -138,7 +137,7 @@ static uint16_t to_half(float value)
     return sign | (exp < -14 ? rounded : (unsigned(exp + 15) << 10) + rounded);
 }
 
-static double channel(Buffers &b)
+double synthesize_pusch_iq(Buffers &b)
 {
     const IQ gain[2] = {{.82f, .13f}, {.70f, -.23f}};
     static_assert(NR == 2);
@@ -181,18 +180,41 @@ static double channel(Buffers &b)
     return max_error;
 }
 
-static uint64_t receive(Buffers &b, unsigned rv, unsigned slot, bool new_data = true)
+void demodulate_pusch(Buffers &b, unsigned rv, unsigned slot)
 {
-    const uint64_t start = cycles();
-    call(3, (NP + 15) / 16, rv, {b.gold.data(), b.dmrs.data()}, slot);
-    call(5, NR * NP, rv, {b.iq.data(), b.dmrs.data(), b.ls.data()}, slot);
-    call(6, NR * F, rv, {b.ls.data(), b.wfreq.data(), b.shift.data(), b.unshift.data(), b.h.data()}, slot);
+    call(3, ((NP + 15) / 16) * pusch_slot::DmrsSymbols.size(), rv, {b.gold.data(), b.dmrs.data()}, slot, true, 0, b.scrambling);
+    call(5, b.ls.size(), rv, {b.iq.data(), b.dmrs.data(), b.ls.data()}, slot);
+    call(6, b.h.size(), rv, {b.ls.data(), b.wfreq.data(), b.shift.data(), b.unshift.data(), b.h.data()}, slot);
     call(7, NR, rv, {b.iq.data(), b.dmrs.data(), b.h.data(), b.noise.data()}, slot);
     call(8, RE, rv, {b.iq.data(), b.h.data(), b.noise.data(), b.raw.data()}, slot);
-    call(9, GW, rv, {b.raw.data(), b.gold.data(), b.llr.data()}, slot);
-    call(10, CB * N * Z, rv, {b.llr.data(), b.app.data(), b.soft.data()}, slot, new_data);
+}
+
+void decode_pusch_ulsch(Buffers &b, unsigned rv, unsigned slot, bool new_data, unsigned coded_bits)
+{
+    call(10, CB * N * Z, rv, {b.llr.data(), b.app.data(), b.soft.data()}, slot, new_data, coded_bits);
     call(11, CB, rv, {b.app.data(), b.msg.data(), b.table.data(), b.hard.data(), b.stats.data()}, slot);
     call(12, 1, rv, {b.hard.data(), b.recovered.data(), &b.crc, b.crc_table.data()}, slot);
+}
+
+uint64_t receive(Buffers &b, unsigned rv, unsigned slot, bool new_data)
+{
+    const uint64_t start = cycles();
+    demodulate_pusch(b, rv, slot);
+    call(9, GW, rv, {b.raw.data(), b.gold.data(), b.llr.data()}, slot, true, 0, b.scrambling);
+    decode_pusch_ulsch(b, rv, slot, new_data, 0);
+    return cycles() - start;
+}
+
+uint64_t transmit(Buffers &b, unsigned rv, unsigned slot)
+{
+    const uint64_t start = cycles();
+    call(0, CB, rv, {b.payload.data(), b.cb.data(), b.crc_table.data()}, slot);
+    call(1, CB * N * W, rv, {b.cb.data(), b.code.data(), b.table.data()}, slot);
+    call(13, CB * 4 * W, rv, {b.code.data(), b.parity.data()}, slot);
+    call(14, CB * M * W, rv, {b.code.data(), b.parity.data(), b.table.data()}, slot);
+    call(2, GW, rv, {b.code.data(), b.gold.data(), b.bits.data()}, slot, true, 0, b.scrambling);
+    call(3, ((NP + 15) / 16) * pusch_slot::DmrsSymbols.size(), rv, {b.gold.data(), b.dmrs.data()}, slot, true, 0, b.scrambling);
+    call(4, NS * CARRIER, rv, {b.dmrs.data(), b.bits.data(), b.grid.data()}, slot);
     return cycles() - start;
 }
 
@@ -223,6 +245,7 @@ static void check_capture(Buffers &b, const std::string &dir)
                 static_cast<unsigned long long>(elapsed));
 }
 
+#ifndef AERIAL_PUSCH_RX_ONLY
 int main(int argc, char **argv)
 {
     if (argc < 2) {
@@ -243,19 +266,8 @@ int main(int argc, char **argv)
         read_exact(dir, "reference-code.bin", b.code_ref);
         read_exact(dir, "reference-rm.bin", b.rate_ref);
     }
-    read_exact(dir, "table.bin", b.table);
-    read_exact(dir, "gold_lut.bin", b.gold);
-    read_exact(dir, "wfreq.bin", b.wfreq);
-    read_exact(dir, "shift.bin", b.shift);
-    read_exact(dir, "unshift.bin", b.unshift);
-    constexpr uint32_t mask = (1u << TBCRC) - 1;
-    constexpr uint32_t poly = TBCRC == 16 ? 0x1021u : 0x864cfbu;
-    for (unsigned i = 0; i < b.crc_table.size(); ++i) {
-        uint32_t crc = i << (TBCRC - 8);
-        for (unsigned bit = 0; bit < 8; ++bit)
-            crc = ((crc << 1) & mask) ^ ((crc >> (TBCRC - 1)) ? poly : 0);
-        b.crc_table[i] = crc;
-    }
+    if (!load_rx_assets(b, dir))
+        return 2;
 
     if (decode_iq) {
         unsigned slot = 0;
@@ -299,22 +311,14 @@ int main(int argc, char **argv)
     for (unsigned rv = 0; rv < replay_count; ++rv) {
         const std::string reference = rv ? "reference-grid-rv" + std::to_string(rv) + ".bin" : "reference-grid.bin";
         read_exact(dir, reference.c_str(), b.grid_ref);
-        const uint64_t tx_start = cycles();
-        call(0, CB, rv, {b.payload.data(), b.cb.data(), b.crc_table.data()});
-        call(1, CB * N * W, rv, {b.cb.data(), b.code.data(), b.table.data()});
-        call(13, CB * 4 * W, rv, {b.code.data(), b.parity.data()});
-        call(14, CB * M * W, rv, {b.code.data(), b.parity.data(), b.table.data()});
-        call(2, GW, rv, {b.code.data(), b.gold.data(), b.bits.data()});
-        call(3, (NP + 15) / 16, rv, {b.gold.data(), b.dmrs.data()});
-        call(4, NS * CARRIER, rv, {b.dmrs.data(), b.bits.data(), b.grid.data()});
-        const uint64_t tx_cycles = cycles() - tx_start;
+        const uint64_t tx_cycles = transmit(b, rv, 0);
 
         unsigned code_errors = 0, grid_errors = 0, llr_errors = 0, bit_errors = 0, syndrome = 0;
         for (unsigned i = 0; i < b.code.size(); ++i)
             code_errors += std::popcount(b.code[i] ^ b.code_ref[i]);
         for (unsigned i = 0; i < b.grid.size(); ++i)
             grid_errors += b.grid[i].r != b.grid_ref[i].r || b.grid[i].i != b.grid_ref[i].i;
-        const double channel_error = channel(b);
+        const double channel_error = synthesize_pusch_iq(b);
         // An RV0 new transmission initializes the soft buffer. The following
         // versions are retransmissions of the same TB and combine into it.
         const bool new_data = rv == 0;
@@ -326,8 +330,8 @@ int main(int argc, char **argv)
         bit_errors = payload_errors(b.payload, b.recovered);
         for (unsigned cb = 0; cb < CB; ++cb)
             syndrome += b.stats[2 * cb + 1];
-        call(15, NR * 2 + 1, rv, {b.iq.data(), b.h.data(), b.noise.data(), b.metric_partial.data()});
-        call(16, NR + 1, rv, {b.metric_partial.data(), b.metrics.data(), b.noise.data()});
+        call(15, b.metric_partial.size(), rv, {b.iq.data(), b.h.data(), b.noise.data(), b.metric_partial.data()});
+        call(16, NR * pusch_slot::DmrsSymbols.size() + 1, rv, {b.metric_partial.data(), b.metrics.data(), b.noise.data()});
         unsigned bad_metrics = 0;
         for (float metric : b.metrics)
             bad_metrics += !std::isfinite(metric);
@@ -342,3 +346,4 @@ int main(int argc, char **argv)
     std::puts(errors ? "FAILED" : "PASSED");
     return errors != 0;
 }
+#endif
