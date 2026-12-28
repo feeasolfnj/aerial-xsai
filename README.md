@@ -23,6 +23,8 @@ NVIDIA Aerial 5G PHY 的 RISC-V CPU 移植实验。下行编码实现在 `encode
 
 八项与 Aerial-Vortex 对齐的独立 Benchmark 见[运行手册](benchmarks/README_CN.md)，覆盖 DLSCH 编码、50 RB ULSCH 译码、PUSCH 信道估计、符号处理、定点测量、INT16 LLR、2048 点 Q15 DFT 和 IDFT。
 
+从 GitHub 检出后，按[全 gem5-XSAI 端到端复现指南](integration/open5gs/REPRODUCE.md)安装宿主依赖，运行 `bash integration/open5gs/reproduce.sh` 即可构建、联跑和验收。
+
 本实验实现了上述传统 PHY 路径的有限配置。尚缺通用多用户多层传输块处理、完整的 PUSCH UCI-only 配置覆盖、控制信道和参考信号的统一时隙接口、多模块 HDF5 用例支持及 `cuphycontroller_scf` 的 CPU 实时运行路径。已有历史验证见[验证记录](docs/VALIDATION.md)。
 
 ## 本地复现

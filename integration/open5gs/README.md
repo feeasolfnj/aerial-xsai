@@ -1,5 +1,7 @@
 # gem5-XSAI 与 Open5GS 离线联调
 
+从新的 GitHub 检出复现原生 OAI、Open5GS 与 gem5-XSAI 端到端用例，可直接使用[一键复现指南](REPRODUCE.md)。下面保留各阶段独立构建和调试方法。
+
 这个用例在本机启动 Open5GS 2.8.0 的 AMF、SMF、UPF 和依赖网元。N2 使用 SCTP/NGAP，N4 使用 PFCP，N3 使用 UDP/GTP-U。UPF 的 TUN 接口通过 Linux 路由和 veth 连接独立网络命名空间中的数据网主机。MongoDB、订户、套接字和网络设置都在单次用例的隔离环境中创建。
 
 gem5-XSAI 执行单核单线程 RV64 基站控制器和 PHY。宿主侧 QEMU 执行模拟 O-RU 和 UE 的无线收发。原生 Open5GS 测试库提供模拟 UE 的 NAS 和 gNB 的 NGAP/N3 适配。NAS 和 IP SDU 经 SRB 或 DRB、实际 PDSCH/PUSCH 编译码及模拟 IQ 传输。Open5GS 适配器用从无线链路恢复的字节继续执行 NGAP、NAS 或 GTP-U，并逐字节检查。注册和会话经过真实网元处理。

@@ -37,5 +37,6 @@ for timer in ("T3550", "T3555", "T3560", "T3570"):
         raise ValueError(f"Unexpected timer definition {timer}")
 path.write_text(source)
 PY
-meson setup "$root/build" "$root/src" --buildtype=release
-ninja -C "$root/build" tests/registration/xsai-radio src/amf/open5gs-amfd
+# GCC 11 can report an array-bounds warning in the bundled libtins DHCPv6 code.
+meson setup "$root/build" "$root/src" --buildtype=release -Dcpp_args=-Wno-error=array-bounds
+ninja -C "$root/build" -j "${XSAI_BUILD_JOBS:-8}" tests/registration/xsai-radio src/amf/open5gs-amfd
